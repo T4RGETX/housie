@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Housie Remote Control</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        :root { --primary: #2c3e50; --highlight: #27ae60; --accent: #e74c3c; --bg: #f4f7f6; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); text-align: center; margin: 0; padding: 20px; color: var(--primary); }
+        
+        /* Board Styles */
+        #board { display: grid; grid-template-columns: repeat(10, 1fr); gap: 8px; max-width: 600px; margin: 20px auto; background: white; padding: 15px; border-radius: 15px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); }
+        .num { width: 45px; height: 45px; display: flex; align-items: center; justify-content: center; border: 1px solid #eee; border-radius: 50%; font-size: 14px; transition: 0.3s; color: #bdc3c7; }
+        .num.picked { background: var(--highlight); color: white; border-color: var(--highlight); transform: scale(1.1); font-weight: bold; box-shadow: 0 4px 10px rgba(39, 174, 96, 0.3); }
+        
+        /* UI Elements */
+        #current { font-size: 120px; font-weight: bold; color: var(--accent); margin: 10px 0; height: 140px; text-shadow: 2px 4px 10px rgba(0,0,0,0.1); }
+        .btn { padding: 20px 40px; font-size: 22px; font-weight: bold; background: var(--primary); color: white; border: none; border-radius: 12px; cursor: pointer; width: 85%; max-width: 350px; transition: 0.2s; }
+        .btn:active { transform: scale(0.96); }
+        .hidden { display: none; }
+        .mode-card { margin-top: 50px; padding: 40px; background: white; border-radius: 20px; display: inline-block; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+    </style>
+</head>
+<body>
+
+    <div id="mode-selection" class="mode-card">
+        <h1>Housie / Bingo</h1>
+        <p>Choose your device role:</p>
+        <button class="btn" onclick="startApp('screen')">💻 Laptop (Screen)</button>
+        <br><br>
+        <button class="btn" onclick="startApp('remote')" style="background:#e67e22">📱 Phone (Remote)</button>
+    </div>
+
+    <div id="screen-ui" class="hidden">
+        <div id="current">--</div>
+        <div id="board"></div>
+        <h2 id="msg">Connect your phone to start calling!</h2>
+    </div>
+
+    <div id="remote-ui" class="hidden">
+        <h1>Remote Control</h1>
+        <div id="remote-current" style="font-size: 60px; margin: 40px; color: var(--accent); font-weight: bold;">--</div>
+        <button class="btn" id="draw-btn">PICK NEXT NUMBER</button>
+        <p id="remote-msg" style="margin-top: 20px;">Numbers left: 90</p>
+    </div>
+
+    <script>
+        // Your Supabase Credentials Integrated
+        const SUPABASE_URL = 'https://uaabrhsxznexntcizsox.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVhYWJyaHN4em5leG50Y2l6c294Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjY3NjIyNjAsImV4cCI6MjA4MjMzODI2MH0.oI-AvVm7vMA0OzRLZgexUdOAH2WBEsvALnFaEATfz-M';
+        
+        const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        const channel = supabaseClient.channel('game-room');
+
+        function startApp(mode) {
+            document.getElementById('mode-selection').classList.add('hidden');
+            
+            if (mode === 'screen') {
+                document.getElementById('screen-ui').classList.remove('hidden');
+                initBoard();
+                listenForMoves();
+            } else {
+                document.getElementById('remote-ui').classList.remove('hidden');
+                setupRemote();
+            }
+        }
+
+        // Generate the 1-90 board
+        function initBoard() {
+            const board = document.getElementById('board');
+            for (let i = 1; i <= 90; i++) {
+                const div = document.createElement('div');
+                div.className = 'num';
+                div.id = 'n' + i;
+                div.textContent = i;
+                board.appendChild(div);
+            }
+        }
+
+        // REMOTE Logic (Phone)
+        function setupRemote() {
+            let pool = Array.from({length: 90}, (_, i) => i + 1);
+            const drawBtn = document.getElementById('draw-btn');
+
+            drawBtn.onclick = () => {
+                if (pool.length === 0) {
+                    alert("All numbers picked!");
+                    return;
+                }
+                const idx = Math.floor(Math.random() * pool.length);
+                const num = pool.splice(idx, 1)[0];
+                
+                document.getElementById('remote-current').textContent = num;
+                document.getElementById('remote-msg').textContent = "Numbers left: " + pool.length;
+                
+                // Broadcast to Screen
+                channel.send({
+                    type: 'broadcast',
+                    event: 'new-number',
+                    payload: { number: num }
+                });
+            };
+            channel.subscribe();
+        }
+
+        // SCREEN Logic (Laptop)
+        function listenForMoves() {
+            channel.on('broadcast', { event: 'new-number' }, (payload) => {
+                const num = payload.payload.number;
+                
+                // Update UI
+                document.getElementById('current').textContent = num;
+                const slot = document.getElementById('n' + num);
+                if(slot) slot.classList.add('picked');
+                document.getElementById('msg').textContent = "Current Number: " + num;
+
+                // Voice Announcement
+                const speech = new SpeechSynthesisUtterance("Number " + num);
+                speech.rate = 0.9;
+                window.speechSynthesis.speak(speech);
+
+            }).subscribe();
+        }
+    </script>
+</body>
+</html>
